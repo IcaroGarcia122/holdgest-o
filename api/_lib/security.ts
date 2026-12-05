@@ -119,6 +119,28 @@ export function normalizePhone(raw: unknown): string {
   return String(raw ?? "").replace(/\D/g, "").slice(0, 15);
 }
 
+/**
+ * Canonical key for Brazilian phone comparison: country ("55") + DDD (2 digits) + last 8 digits.
+ * Treats numbers with and without the 9th digit (e.g. 5542998754986 and 554298754986) as identical.
+ */
+export function canonicalBrazilianPhone(raw: unknown): string {
+  const digits = normalizePhone(raw);
+  if (!digits) return "";
+  if (digits.startsWith("55") && (digits.length === 12 || digits.length === 13)) {
+    return `${digits.slice(0, 4)}${digits.slice(-8)}`;
+  }
+  if (digits.length === 10 || digits.length === 11) {
+    return `55${digits.slice(0, 2)}${digits.slice(-8)}`;
+  }
+  return digits;
+}
+
+export function phonesMatchBrazilian(a: unknown, b: unknown): boolean {
+  const ca = canonicalBrazilianPhone(a);
+  const cb = canonicalBrazilianPhone(b);
+  return Boolean(ca && cb && ca === cb);
+}
+
 export function cleanString(raw: unknown, maxLen = 200): string {
   return String(raw ?? "").trim().slice(0, maxLen);
 }

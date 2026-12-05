@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Plus,
   ListOrdered,
@@ -6,13 +6,21 @@ import {
   Archive,
   CheckCircle2,
   RotateCcw,
+  Copy,
+  Check,
 } from "lucide-react";
-import { RaffleCampaign } from "../types/raffle";
-import { formatCurrency, formatShortDate } from "../utils/formatters";
+import { BotSettings, QuotaRowInfo, RaffleCampaign } from "../types/raffle";
+import {
+  buildRaffleAnnouncement,
+  formatCurrency,
+  formatShortDate,
+} from "../utils/formatters";
 import { PrizeImage } from "./PrizeImage";
 
 interface CampaignsViewProps {
   campaigns: RaffleCampaign[];
+  botSettings: BotSettings;
+  getList100: (campaignId: string) => QuotaRowInfo[];
   getCampaignStats: (campaignId: string) => {
     paidCount: number;
     reservedCount: number;
@@ -30,6 +38,8 @@ interface CampaignsViewProps {
 
 export const CampaignsView: React.FC<CampaignsViewProps> = ({
   campaigns,
+  botSettings,
+  getList100,
   getCampaignStats,
   onNewCampaign,
   onEditCampaign,
@@ -37,6 +47,28 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
   onReactivateCampaign,
   onOpenList100,
 }) => {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopyAnnouncement = async (
+    campaign: RaffleCampaign,
+    mode: "empty" | "current"
+  ) => {
+    const rows = mode === "current" ? getList100(campaign.id) : [];
+    const text = buildRaffleAnnouncement(campaign, rows, {
+      mode,
+      nameMode: botSettings.listNameMode === "first" ? "first" : "full",
+      brandName: botSettings.brandName,
+    });
+    const key = `${campaign.id}:${mode}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2200);
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -66,6 +98,8 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
         {campaigns.map((campaign) => {
           const stats = getCampaignStats(campaign.id);
           const isActive = campaign.status === "ativa";
+          const copiedEmpty = copiedKey === `${campaign.id}:empty`;
+          const copiedCurrent = copiedKey === `${campaign.id}:current`;
 
           return (
             <article
@@ -112,6 +146,42 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyAnnouncement(campaign, "empty")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#18181F] hover:bg-[#22222B] border border-[#262630] text-xs font-medium text-zinc-200 transition-colors"
+                  >
+                    {copiedEmpty ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Texto copiado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[#FFB000]" />
+                        <span>Copiar texto da rifa</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyAnnouncement(campaign, "current")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FF7900] text-black text-xs font-semibold transition-colors"
+                  >
+                    {copiedCurrent ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Lista copiada</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar lista atual</span>
+                      </>
+                    )}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => onOpenList100(campaign.id)}

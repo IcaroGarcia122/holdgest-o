@@ -26,7 +26,11 @@ import { PrizeInventoryView } from "./components/PrizeInventoryView";
 import { CampaignsView } from "./components/CampaignsView";
 import { BotSettingsView } from "./components/BotSettingsView";
 import { CampaignModal } from "./components/CampaignModal";
-import { buildWhatsAppCompletionAlertText } from "./utils/formatters";
+import { AnnouncementModal } from "./components/AnnouncementModal";
+import {
+  buildRaffleAnnouncement,
+  buildWhatsAppCompletionAlertText,
+} from "./utils/formatters";
 
 export default function App() {
   const {
@@ -79,6 +83,8 @@ export default function App() {
   );
   const [copiedCompleteAlert, setCopiedCompleteAlert] = useState(false);
   const [importingBackup, setImportingBackup] = useState(false);
+  const [announcementCampaign, setAnnouncementCampaign] =
+    useState<RaffleCampaign | null>(null);
 
   useEffect(() => {
     setSelectedCampaignId((prev) => {
@@ -143,6 +149,7 @@ export default function App() {
       if (created) {
         setSelectedCampaignId(created.id);
         setActiveView("list100");
+        setAnnouncementCampaign(created);
       }
     }
   };
@@ -336,6 +343,7 @@ export default function App() {
             <RaffleList100View
               campaign={listCampaign}
               campaigns={campaigns}
+              botSettings={botSettings}
               onSelectCampaign={setSelectedCampaignId}
               getList100={getList100}
               getCampaignStats={getCampaignStats}
@@ -381,6 +389,8 @@ export default function App() {
           {activeView === "campaigns" && (
             <CampaignsView
               campaigns={campaigns}
+              botSettings={botSettings}
+              getList100={getList100}
               getCampaignStats={getCampaignStats}
               onNewCampaign={handleOpenNewCampaign}
               onEditCampaign={handleEditCampaign}
@@ -419,6 +429,22 @@ export default function App() {
         editingCampaign={editingCampaign}
         onClose={() => setIsCampaignModalOpen(false)}
         onSave={handleSaveCampaign}
+      />
+
+      <AnnouncementModal
+        isOpen={Boolean(announcementCampaign)}
+        campaignTitle={announcementCampaign?.title ?? ""}
+        text={
+          announcementCampaign
+            ? buildRaffleAnnouncement(announcementCampaign, [], {
+                mode: "empty",
+                nameMode:
+                  botSettings.listNameMode === "first" ? "first" : "full",
+                brandName: botSettings.brandName,
+              })
+            : ""
+        }
+        onClose={() => setAnnouncementCampaign(null)}
       />
     </div>
   );

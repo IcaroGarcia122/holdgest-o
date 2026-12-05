@@ -20,7 +20,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method === "GET") {
     const rawPhone = getQueryParam(req, "phone");
     const phone = normalizePhone(rawPhone);
-    if (!enforceRateLimit(req, res, "bot_orders_get", phone, 90, 45)) return;
+    if (!enforceRateLimit(req, res, "bot_orders_get", phone, 600, 45)) return;
     if (phone.length < 8) {
       return sendJson(res, 422, { error: "invalid_phone" });
     }
@@ -78,7 +78,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const phone = cleanString(body.phone, 30);
     const normalizedPhone = normalizePhone(phone);
-    if (!enforceRateLimit(req, res, "bot_orders_post", normalizedPhone, 60, 20)) {
+    if (!enforceRateLimit(req, res, "bot_orders_post", normalizedPhone, 300, 20)) {
       return;
     }
 

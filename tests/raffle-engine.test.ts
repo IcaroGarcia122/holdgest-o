@@ -16,8 +16,14 @@ import {
   revertOrderAction,
   verifyBotAdminActor,
 } from "../api/_lib/raffleEngine.js";
+import {
+  buildRaffleAnnouncement,
+  detectPixKeyType,
+  toEmojiDigits,
+} from "../api/_lib/announcement.js";
 import { handleSummaryDaily } from "../api/bot/summary/daily.js";
 import { handleBotAdmin } from "../api/bot/admin.js";
+import { handleBotListText } from "../api/bot/list-text.js";
 
 function makeEngine(confirmationMode: "banco" | "manual" = "banco") {
   const engine = new RaffleEngine();
@@ -693,9 +699,14 @@ function createFakeSupabase() {
       if (this.orderCol) {
         const col = this.orderCol;
         const dir = this.orderAsc ? 1 : -1;
-        matched = [...matched].sort(
-          (a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? "")) * dir
-        );
+        matched = [...matched].sort((a, b) => {
+          const av = a[col];
+          const bv = b[col];
+          if (typeof av === "number" && typeof bv === "number") {
+            return (av - bv) * dir;
+          }
+          return String(av ?? "").localeCompare(String(bv ?? "")) * dir;
+        });
       }
       if (this.limitCount !== null) {
         matched = matched.slice(0, this.limitCount);
@@ -1241,6 +1252,327 @@ test("17. GET /api/bot/admin/unpaid: não-admin recebe 403; admin recebe pendent
     }
   }
 });
+
+test("18. Snapshot texto da rifa (lista vazia R$ 30,00 / 8 prêmios / CNPJ 66.539.619.0001-87 / Ederson F de Almeida)", () => {
+  const campaign = {
+    prizes: [
+      { position: 1, title: "iPhone 16 Pro Max" },
+      { position: 2, title: "PlayStation 5 Slim" },
+      { position: 3, title: "Pix de R$ 1.000" },
+      { position: 4, title: "AirPods Pro 2" },
+      { position: 5, title: "Caixa JBL Boombox 3" },
+      { position: 6, title: "Smart TV 55 4K" },
+      { position: 7, title: "Vale Compras R$ 500" },
+      { position: 8, title: "Kit Churrasco Premium" },
+    ],
+    ticket_price: 30,
+    total_quotas: 100,
+    pix_key: "66.539.619.0001-87",
+    pix_beneficiary: "Ederson F de Almeida; Hold Prêmios Ltda",
+  };
+
+  const emptyLines = Array.from({ length: 100 }, (_, i) => `${i + 1}. `).join("\n");
+  const expected = [
+    "🎲🎯🏆 HOLD PRÊMIOS 🎲🎯🏆",
+    "🎯 ✅ 1️⃣° PRÊMIO - IPHONE 16 PRO MAX",
+    "🎯 ✅ 2️⃣° PRÊMIO - PLAYSTATION 5 SLIM",
+    "🎯 ✅ 3️⃣° PRÊMIO - PIX DE R$ 1.000",
+    "🎯 ✅ 4️⃣° PRÊMIO - AIRPODS PRO 2",
+    "🎯 ✅ 5️⃣° PRÊMIO - CAIXA JBL BOOMBOX 3",
+    "🎯 ✅ 6️⃣° PRÊMIO - SMART TV 55 4K",
+    "🎯 ✅ 7️⃣° PRÊMIO - VALE COMPRAS R$ 500",
+    "🎯 ✅ 8️⃣° PRÊMIO - KIT CHURRASCO PREMIUM",
+    "🔴 ATENÇÃO: PARA EVITAR FRAUDE, ENVIAR PAGAMENTOS SOMENTE PARA A CHAVE PIX INFORMADA NESSA POSTAGEM OU FIXADA NO GRUPO . EM CASO DE DÚVIDA, CHAMAR UM ADM. DO GRUPO NO PV ANTES DE ENVIAR QUALQUER VALOR 🔴",
+    "SERÃO  1️⃣0️⃣0️⃣ NUMEROS \ndo 01 ao 100",
+    "VALOR DO NÚMERO R$30,00",
+    "Chave pix CNPJ\n66.539.619.0001-87\nEderson F de Almeida",
+    emptyLines,
+    "🎰 O Sorteio será realizado com live ao vivo através de sorteador online, após a confirmação de todos os pagamentos!\n👉Retirada do Prêmio por conta do Ganhador!\n           ☘️ Boa sorte a todos !",
+  ].join("\n\n");
+
+  const actual = buildRaffleAnnouncement(campaign, [], {
+    mode: "empty",
+    nameMode: "full",
+  });
+  assert.equal(actual, expected);
+});
+
+test("19. Snapshot texto da rifa (lista cheia R$ 35,00 / 9 prêmios / 100 números pagos terminando com  💵)", () => {
+  const campaign = {
+    prizes: [
+      { position: 1, title: "Moto Zero KM" },
+      { position: 2, title: "iPhone 16" },
+      { position: 3, title: "PS5" },
+      { position: 4, title: "TV 65" },
+      { position: 5, title: "Notebook Gamer" },
+      { position: 6, title: "Pix 1000" },
+      { position: 7, title: "Pix 500" },
+      { position: 8, title: "Alexa" },
+      { position: 9, title: "Fone Bluetooth" },
+    ],
+    ticketPrice: 35,
+    totalQuotas: 100,
+    pixKey: "66.539.619/0001-87",
+    pixBeneficiary: "Ederson F de Almeida | Outro Nome",
+  };
+
+  const quotas = Array.from({ length: 100 }, (_, i) => ({
+    number: i + 1,
+    status: "paga",
+    order: {
+      buyerName: `Comprador ${i + 1}`,
+      holderName: `Participante ${i + 1} Silva`,
+    },
+  }));
+
+  const fullLines = Array.from(
+    { length: 100 },
+    (_, i) => `${i + 1}. Participante ${i + 1} Silva 💵`
+  ).join("\n");
+
+  const expected = [
+    "🎲🎯🏆 HOLD PRÊMIOS 🎲🎯🏆",
+    "🎯 ✅ 1️⃣° PRÊMIO - MOTO ZERO KM",
+    "🎯 ✅ 2️⃣° PRÊMIO - IPHONE 16",
+    "🎯 ✅ 3️⃣° PRÊMIO - PS5",
+    "🎯 ✅ 4️⃣° PRÊMIO - TV 65",
+    "🎯 ✅ 5️⃣° PRÊMIO - NOTEBOOK GAMER",
+    "🎯 ✅ 6️⃣° PRÊMIO - PIX 1000",
+    "🎯 ✅ 7️⃣° PRÊMIO - PIX 500",
+    "🎯 ✅ 8️⃣° PRÊMIO - ALEXA",
+    "🎯 ✅ 9️⃣° PRÊMIO - FONE BLUETOOTH",
+    "🔴 ATENÇÃO: PARA EVITAR FRAUDE, ENVIAR PAGAMENTOS SOMENTE PARA A CHAVE PIX INFORMADA NESSA POSTAGEM OU FIXADA NO GRUPO . EM CASO DE DÚVIDA, CHAMAR UM ADM. DO GRUPO NO PV ANTES DE ENVIAR QUALQUER VALOR 🔴",
+    "SERÃO  1️⃣0️⃣0️⃣ NUMEROS \ndo 01 ao 100",
+    "VALOR DO NÚMERO R$35,00",
+    "Chave pix CNPJ\n66.539.619/0001-87\nEderson F de Almeida",
+    fullLines,
+    "🎰 O Sorteio será realizado com live ao vivo através de sorteador online, após a confirmação de todos os pagamentos!\n👉Retirada do Prêmio por conta do Ganhador!\n           ☘️ Boa sorte a todos !",
+  ].join("\n\n");
+
+  const actual = buildRaffleAnnouncement(campaign, quotas, {
+    mode: "current",
+    nameMode: "full",
+  });
+  assert.equal(actual, expected);
+});
+
+test("20. Detecção dos 5 tipos de chave Pix, 10° prêmio como 1️⃣0️⃣°, e nameMode full/first sem vazar telefone", () => {
+  assert.equal(detectPixKeyType("123.456.789-01"), "CPF");
+  assert.equal(detectPixKeyType("12345678901"), "CPF");
+  assert.equal(detectPixKeyType("66.539.619.0001-87"), "CNPJ");
+  assert.equal(detectPixKeyType("66.539.619/0001-87"), "CNPJ");
+  assert.equal(detectPixKeyType("financeiro@holdpremios.com.br"), "E-MAIL");
+  assert.equal(detectPixKeyType("+5542998754986"), "TELEFONE");
+  assert.equal(detectPixKeyType("(42) 99875-4986"), "TELEFONE");
+  assert.equal(detectPixKeyType("5542998754986"), "TELEFONE");
+  assert.equal(
+    detectPixKeyType("7f4c9d32-8a1b-4c6e-9f0a-123456789abc"),
+    "ALEATÓRIA"
+  );
+  assert.equal(toEmojiDigits(10), "1️⃣0️⃣");
+
+  const campaign = {
+    prizes: Array.from({ length: 10 }, (_, idx) => ({
+      position: idx + 1,
+      title: `Premio ${idx + 1}`,
+    })),
+    ticketPrice: 20,
+    totalQuotas: 100,
+    pixKey: "financeiro@holdpremios.com.br",
+    pixBeneficiary: "Hold Prêmios",
+  };
+  const quotas = [
+    {
+      number: 1,
+      status: "paga",
+      order: { buyerName: "Carlos Eduardo", holderName: "Maria Fernanda" },
+    },
+    {
+      number: 2,
+      status: "reservada",
+      order: { buyerName: "João Pedro" },
+    },
+  ];
+
+  const fullText = buildRaffleAnnouncement(campaign, quotas, {
+    mode: "current",
+    nameMode: "full",
+    brandName: "MINHA MARCA",
+  });
+  assert.ok(fullText.includes("🎲🎯🏆 MINHA MARCA 🎲🎯🏆"));
+  assert.ok(fullText.includes("🎯 ✅ 1️⃣0️⃣° PRÊMIO - PREMIO 10"));
+  assert.ok(fullText.includes("Chave pix E-MAIL"));
+  assert.ok(fullText.includes("1. Maria Fernanda 💵"));
+  assert.ok(fullText.includes("2. João Pedro\n3. "));
+
+  const firstText = buildRaffleAnnouncement(campaign, quotas, {
+    mode: "current",
+    nameMode: "first",
+  });
+  assert.ok(firstText.includes("1. Maria 💵"));
+  assert.ok(firstText.includes("2. João\n3. "));
+});
+
+test("21. GET /api/bot/list-text exige token, envia Cache-Control: no-store, retorna 404 sem ativa e 200 com contagens", async () => {
+  const prevToken = process.env.BOT_API_TOKEN;
+  process.env.BOT_API_TOKEN = "test-bot-secret-token";
+
+  const { client, db } = createFakeSupabase();
+  db.bot_settings = [
+    {
+      id: 1,
+      admin_phones: ["5542998754986"],
+      brand_name: "HOLD PRÊMIOS VIP",
+      list_name_mode: "first",
+    },
+  ];
+  db.campaigns = [
+    {
+      id: "camp-list-1",
+      status: "ativa",
+      ticket_price: 25,
+      total_quotas: 100,
+      pix_key: "123.456.789-01",
+      pix_beneficiary: "Ederson F de Almeida; Segundo Nome",
+      prizes: [{ position: 1, title: "Pix 1000" }],
+      created_at: "2026-12-01T10:00:00Z",
+    },
+  ];
+  db.orders = [
+    {
+      id: "ord-paid-1",
+      code: "R1001",
+      campaign_id: "camp-list-1",
+      buyer_name: "Ana Paula",
+      holder_name: "Beatriz Souza",
+      buyer_phone: "5542999991111",
+    },
+    {
+      id: "ord-res-1",
+      code: "R1002",
+      campaign_id: "camp-list-1",
+      buyer_name: "Rafael Costa",
+      holder_name: null,
+      buyer_phone: "5542999992222",
+    },
+  ];
+  db.quotas = Array.from({ length: 100 }, (_, i) => {
+    const n = i + 1;
+    if (n === 1) return { campaign_id: "camp-list-1", number: n, status: "paga", order_id: "ord-paid-1" };
+    if (n === 2) return { campaign_id: "camp-list-1", number: n, status: "reservada", order_id: "ord-res-1" };
+    return { campaign_id: "camp-list-1", number: n, status: "disponivel", order_id: null };
+  });
+
+  try {
+    // Sem token -> 401 + Cache-Control: no-store
+    const noAuthRes = createMockRes();
+    await handleBotListText(
+      {
+        method: "GET",
+        url: "/api/bot/list-text",
+        headers: {},
+        ip: "127.0.0.1",
+      } as unknown as ApiRequest,
+      noAuthRes.res,
+      client
+    );
+    assert.equal(noAuthRes.getStatus(), 401);
+    assert.equal(noAuthRes.getHeaders()["Cache-Control"], "no-store");
+
+    // Token válido (mode default = current)
+    const okRes = createMockRes();
+    await handleBotListText(
+      {
+        method: "GET",
+        url: "/api/bot/list-text",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        ip: "127.0.0.1",
+      } as unknown as ApiRequest,
+      okRes.res,
+      client
+    );
+    assert.equal(okRes.getStatus(), 200);
+    assert.equal(okRes.getHeaders()["Cache-Control"], "no-store");
+    const body = okRes.getBody() as {
+      text: string;
+      taken: number;
+      paid: number;
+      total: number;
+      mode: string;
+    };
+    assert.equal(body.mode, "current");
+    assert.equal(body.paid, 1);
+    assert.equal(body.taken, 2);
+    assert.equal(body.total, 100);
+    assert.ok(body.text.includes("🎲🎯🏆 HOLD PRÊMIOS VIP 🎲🎯🏆"));
+    assert.ok(body.text.includes("Chave pix CPF\n123.456.789-01\nEderson F de Almeida"));
+    assert.ok(body.text.includes("1. Beatriz 💵\n2. Rafael\n3. "));
+    assert.ok(!body.text.includes("5542999991111"));
+
+    // mode=empty -> linhas em branco mesmo com cotas ocupadas
+    const emptyRes = createMockRes();
+    await handleBotListText(
+      {
+        method: "GET",
+        url: "/api/bot/list-text?mode=empty",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        ip: "127.0.0.1",
+      } as unknown as ApiRequest,
+      emptyRes.res,
+      client
+    );
+    assert.equal(emptyRes.getStatus(), 200);
+    const emptyBody = emptyRes.getBody() as { text: string; mode: string };
+    assert.equal(emptyBody.mode, "empty");
+    assert.ok(emptyBody.text.includes("1. \n2. \n3. "));
+
+    // Sem campanha ativa -> 404
+    db.campaigns[0].status = "encerrada";
+    const notFoundRes = createMockRes();
+    await handleBotListText(
+      {
+        method: "GET",
+        url: "/api/bot/list-text",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        ip: "127.0.0.1",
+      } as unknown as ApiRequest,
+      notFoundRes.res,
+      client
+    );
+    assert.equal(notFoundRes.getStatus(), 404);
+  } finally {
+    if (prevToken === undefined) {
+      delete process.env.BOT_API_TOKEN;
+    } else {
+      process.env.BOT_API_TOKEN = prevToken;
+    }
+  }
+});
+
+test("22. Telefone de administrador trata número brasileiro com e sem o 9º dígito como equivalente", async () => {
+  const { client, db } = createFakeSupabase();
+  db.bot_settings = [{ id: 1, admin_phones: ["5542998754986"] }];
+
+  // Sem 9º dígito bate com cadastro com 9º dígito
+  const withoutNine = await verifyBotAdminActor(client, "554298754986");
+  assert.equal(withoutNine.ok, true);
+
+  // Inverso: cadastrado sem 9º dígito, actor envia com 9º dígito
+  db.bot_settings = [{ id: 1, admin_phones: ["554298754986"] }];
+  const withNine = await verifyBotAdminActor(client, "+55 (42) 99875-4986");
+  assert.equal(withNine.ok, true);
+
+  // DDD diferente ou final diferente continua bloqueado (403)
+  const diffDdd = await verifyBotAdminActor(client, "5543998754986");
+  assert.equal(diffDdd.ok, false);
+  if (!diffDdd.ok) assert.equal(diffDdd.status, 403);
+
+  const engine = new RaffleEngine();
+  engine.setAdminPhones(["5542998754986"]);
+  assert.equal(engine.checkAdminActor("554298754986").ok, true);
+  assert.equal(engine.checkAdminActor("554298754987").ok, false);
+});
+
 
 
 

@@ -179,11 +179,39 @@ curl -sS -X POST "$APP_URL/api/bot/summary/daily?peek=1" \
   -H "Authorization: Bearer $BOT_API_TOKEN"
 ```
 
+### 5.10 Gerar texto pronto da rifa para postar no grupo (`GET /api/bot/list-text`)
+
+Aceita `?mode=current` (padrão, com nomes e `💵` nos pagos) ou `?mode=empty` (lista em branco `1. ` .. `100. `). Usa `bot_settings.brand_name` e `bot_settings.list_name_mode` (`full` | `first`). Retorna `404` se não houver campanha ativa.
+
+```bash
+curl -sS -X GET "$APP_URL/api/bot/list-text?mode=current" \
+  -H "Authorization: Bearer $BOT_API_TOKEN"
+```
+
+Resposta `200`:
+
+```json
+{
+  "text": "🎲🎯🏆 HOLD PRÊMIOS 🎲🎯🏆\n...",
+  "taken": 52,
+  "paid": 40,
+  "total": 100,
+  "mode": "current"
+}
+```
+
+### 5.11 Rate limits por IP nas rotas do bot
+
+Os limites por telefone permanecem preservados (`20/min` em `POST /api/bot/orders`, `25/min` em `POST /api/bot/receipts`, `45/min` em `GET /api/bot/orders`); os limites por IP são:
+
+- `POST /api/bot/orders` e `POST /api/bot/receipts`: **300 req/min por IP**
+- `GET /api/bot/orders`, `GET /api/bot/quotas`, `GET /api/bot/campaign` e `GET /api/bot/list-text`: **600 req/min por IP**
+
 ---
 
 ## 6. Conferência e Gestão via WhatsApp (Admin Bot — n8n)
 
-Todas as rotas abaixo exigem `Authorization: Bearer $BOT_API_TOKEN` e validam se o telefone `actor` (normalizado) está listado em `bot_settings.admin_phones` (caso contrário retornam `403 { "error": "not_admin" }`). O parâmetro `:ref` aceita código curto (`C3F9A` / `R3F9A`, sem diferenciar maiúsculas) ou `id`.
+Todas as rotas abaixo exigem `Authorization: Bearer $BOT_API_TOKEN` e validam se o telefone `actor` (normalizado, tratando números brasileiros com e sem o 9º dígito como equivalentes por país + DDD + 8 últimos dígitos) está listado em `bot_settings.admin_phones` (caso contrário retornam `403 { "error": "not_admin" }`). O parâmetro `:ref` aceita código curto (`C3F9A` / `R3F9A`, sem diferenciar maiúsculas) ou `id`.
 
 ### 6.1 Listar pendências administrativas (`GET /api/bot/admin/pending?actor=`)
 

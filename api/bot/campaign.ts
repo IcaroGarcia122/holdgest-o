@@ -8,7 +8,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return sendJson(res, 405, { error: "method_not_allowed" });
   }
   if (!verifyBotToken(req, res)) return;
-  if (!enforceRateLimit(req, res, "bot_campaign", undefined, 120, 60)) return;
+  if (!enforceRateLimit(req, res, "bot_campaign", undefined, 600, 60)) return;
   if (!isSupabaseConfigured()) {
     return sendJson(res, 503, { error: "supabase_unconfigured" });
   }

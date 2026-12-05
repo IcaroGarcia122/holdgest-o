@@ -1,4 +1,10 @@
 import { QuotaRowInfo, RaffleCampaign, RaffleOrder } from "../types/raffle";
+import {
+  buildRaffleAnnouncement,
+  type BuildRaffleAnnouncementOptions,
+} from "../../api/_lib/announcement.js";
+
+export { buildRaffleAnnouncement };
 
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat("pt-BR", {
@@ -74,34 +80,14 @@ export function cleanPhoneForWhatsApp(phone: string): string {
 
 export function buildWhatsAppListText(
   campaign: RaffleCampaign,
-  rows: QuotaRowInfo[]
+  rows: QuotaRowInfo[],
+  options: BuildRaffleAnnouncementOptions = {}
 ): string {
-  const header = [
-    `*HOLD PRÊMIOS — ${campaign.title.toUpperCase()}*`,
-    `📅 ${campaign.weekLabel} | 💰 ${formatCurrency(campaign.ticketPrice)} por número`,
-    `🏆 *10 Prêmios na mesma rifa!*`,
-    ``,
-  ];
-
-  const lines = rows.map((row) => {
-    const numLabel = formatQuotaNumber(row.number);
-    if (row.status === "paga" && row.order) {
-      return `${numLabel} - ${formatFirstName(row.order.buyerName)} ✅`;
-    }
-    if (row.status === "reservada" && row.order) {
-      return `${numLabel} - ${formatFirstName(row.order.buyerName)} ⏳`;
-    }
-    return `${numLabel} -`;
+  return buildRaffleAnnouncement(campaign, rows, {
+    mode: options.mode ?? "current",
+    nameMode: options.nameMode ?? "full",
+    brandName: options.brandName,
   });
-
-  const confirmed = rows.filter((r) => r.status === "paga").length;
-  const footer = [
-    ``,
-    `📊 Confirmados: *${confirmed}/100*`,
-    `Envie seu número + comprovante Pix aqui no grupo para o bot registrar!`,
-  ];
-
-  return [...header, ...lines, ...footer].join("\n");
 }
 
 export function buildWhatsAppCompletionAlertText(campaign: RaffleCampaign): string {

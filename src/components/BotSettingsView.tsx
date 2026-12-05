@@ -12,6 +12,7 @@ import {
 import {
   BotSettings,
   ConfirmationMode,
+  ListNameMode,
   RaffleCampaign,
 } from "../types/raffle";
 
@@ -39,6 +40,12 @@ export const BotSettingsView: React.FC<BotSettingsViewProps> = ({
   onImportLocalData,
 }) => {
   const [groupName, setGroupName] = useState(botSettings.groupName);
+  const [brandName, setBrandName] = useState(
+    botSettings.brandName || "HOLD PRÊMIOS"
+  );
+  const [listNameMode, setListNameMode] = useState<ListNameMode>(
+    botSettings.listNameMode === "first" ? "first" : "full"
+  );
   const [groupJid, setGroupJid] = useState(botSettings.groupJid || "");
   const [outboundWebhookUrl, setOutboundWebhookUrl] = useState(
     botSettings.outboundWebhookUrl || ""
@@ -76,6 +83,8 @@ export const BotSettingsView: React.FC<BotSettingsViewProps> = ({
 
   useEffect(() => {
     setGroupName(botSettings.groupName);
+    setBrandName(botSettings.brandName || "HOLD PRÊMIOS");
+    setListNameMode(botSettings.listNameMode === "first" ? "first" : "full");
     setGroupJid(botSettings.groupJid || "");
     setOutboundWebhookUrl(botSettings.outboundWebhookUrl || "");
     setAdminPhonesText((botSettings.adminPhones || []).join(", "));
@@ -128,6 +137,8 @@ export const BotSettingsView: React.FC<BotSettingsViewProps> = ({
 
     const res = await onSaveSettings({
       groupName: groupName.trim(),
+      brandName: brandName.trim() || "HOLD PRÊMIOS",
+      listNameMode,
       groupJid: groupJid.trim(),
       outboundWebhookUrl: outboundWebhookUrl.trim(),
       adminPhones,
@@ -387,6 +398,37 @@ export const BotSettingsView: React.FC<BotSettingsViewProps> = ({
           </div>
 
           <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Marca no Texto da Rifa (WhatsApp)
+                </label>
+                <input
+                  type="text"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  placeholder="HOLD PRÊMIOS"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181F] border border-[#262630] text-sm text-white focus:outline-none focus:border-[#FF7900]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Nomes na Lista do Grupo
+                </label>
+                <select
+                  value={listNameMode}
+                  onChange={(e) =>
+                    setListNameMode(e.target.value as ListNameMode)
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181F] border border-[#262630] text-sm text-white focus:outline-none focus:border-[#FF7900]"
+                >
+                  <option value="full">Nome completo (padrão do grupo)</option>
+                  <option value="first">Somente primeiro nome</option>
+                </select>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                 Nome do Grupo Oficial

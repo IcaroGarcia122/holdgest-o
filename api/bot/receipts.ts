@@ -37,7 +37,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   const phone = cleanString(body.phone, 30);
   const normalizedPhone = normalizePhone(phone);
-  if (!enforceRateLimit(req, res, "bot_receipts", normalizedPhone, 60, 25)) {
+  if (!enforceRateLimit(req, res, "bot_receipts", normalizedPhone, 300, 25)) {
     return;
   }
   if (normalizedPhone.length < 8) {

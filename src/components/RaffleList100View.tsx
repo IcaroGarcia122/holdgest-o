@@ -18,6 +18,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
+  BotSettings,
   PaymentMethod,
   QuotaRowInfo,
   QuotaStatus,
@@ -26,7 +27,7 @@ import {
   ReceiptAttachment,
 } from "../types/raffle";
 import {
-  buildWhatsAppListText,
+  buildRaffleAnnouncement,
   formatCurrency,
   formatFirstName,
   formatPhoneInput,
@@ -39,6 +40,7 @@ import { PrizeImage } from "./PrizeImage";
 interface RaffleList100ViewProps {
   campaign: RaffleCampaign | null;
   campaigns: RaffleCampaign[];
+  botSettings: BotSettings;
   onSelectCampaign: (id: string) => void;
   getList100: (campaignId: string) => QuotaRowInfo[];
   getCampaignStats: (campaignId: string) => {
@@ -74,6 +76,7 @@ interface RaffleList100ViewProps {
 export const RaffleList100View: React.FC<RaffleList100ViewProps> = ({
   campaign,
   campaigns,
+  botSettings,
   onSelectCampaign,
   getList100,
   getCampaignStats,
@@ -86,7 +89,7 @@ export const RaffleList100View: React.FC<RaffleList100ViewProps> = ({
   const [filter, setFilter] = useState<"todos" | QuotaStatus>("todos");
   const [search, setSearch] = useState("");
   const [selectedNumbers, setSelectedNumbers] = useState<number[]>([]);
-  const [copiedList, setCopiedList] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<"empty" | "current" | null>(null);
   const [showPrizes, setShowPrizes] = useState(false);
   const [viewingReceiptOrder, setViewingReceiptOrder] =
     useState<RaffleOrder | null>(null);
@@ -166,12 +169,16 @@ export const RaffleList100View: React.FC<RaffleList100ViewProps> = ({
     setSelectedNumbers(free);
   };
 
-  const handleCopyWhatsAppList = async () => {
-    const text = buildWhatsAppListText(campaign, rows);
+  const handleCopyAnnouncement = async (mode: "empty" | "current") => {
+    const text = buildRaffleAnnouncement(campaign, rows, {
+      mode,
+      nameMode: botSettings.listNameMode === "first" ? "first" : "full",
+      brandName: botSettings.brandName,
+    });
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedList(true);
-      setTimeout(() => setCopiedList(false), 2200);
+      setCopiedMode(mode);
+      setTimeout(() => setCopiedMode((prev) => (prev === mode ? null : prev)), 2200);
     } catch {
       // ignore
     }
@@ -307,18 +314,36 @@ export const RaffleList100View: React.FC<RaffleList100ViewProps> = ({
 
           <button
             type="button"
-            onClick={handleCopyWhatsAppList}
+            onClick={() => handleCopyAnnouncement("empty")}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#121216] hover:bg-[#191920] border border-[#22222B] text-xs font-medium text-white transition-colors whitespace-nowrap"
+          >
+            {copiedMode === "empty" ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Texto copiado</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 text-[#FFB000]" />
+                <span>Copiar texto da rifa</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleCopyAnnouncement("current")}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-[#FF7900] text-black text-xs font-semibold transition-colors whitespace-nowrap"
           >
-            {copiedList ? (
+            {copiedMode === "current" ? (
               <>
                 <Check className="w-3.5 h-3.5" />
-                <span>Lista Copiada</span>
+                <span>Lista copiada</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                <span>Copiar Lista WhatsApp</span>
+                <span>Copiar lista atual</span>
               </>
             )}
           </button>

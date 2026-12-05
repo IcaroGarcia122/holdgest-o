@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cleanString, normalizePhone } from "./security.js";
+import {
+  cleanString,
+  normalizePhone,
+  phonesMatchBrazilian,
+} from "./security.js";
 import {
   checkAndNotifyRaffleComplete,
   dispatchOutboundEvent,
@@ -273,7 +277,10 @@ export async function verifyBotAdminActor(
     ? settings.admin_phones.map((p) => normalizePhone(p)).filter(Boolean)
     : [];
 
-  if (adminPhones.length === 0 || !adminPhones.includes(actorPhone)) {
+  if (
+    adminPhones.length === 0 ||
+    !adminPhones.some((adm) => phonesMatchBrazilian(adm, actorPhone))
+  ) {
     return {
       ok: false,
       status: 403,
@@ -1442,7 +1449,11 @@ export class RaffleEngine {
     rawPhone: string
   ): { ok: true; phone: string; actor: string } | AdminActionFailure {
     const phone = this.normPhone(rawPhone);
-    if (!phone || this.adminPhones.length === 0 || !this.adminPhones.includes(phone)) {
+    if (
+      !phone ||
+      this.adminPhones.length === 0 ||
+      !this.adminPhones.some((adm) => phonesMatchBrazilian(adm, phone))
+    ) {
       return {
         ok: false,
         status: 403,

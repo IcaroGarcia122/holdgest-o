@@ -17,6 +17,8 @@ export type DeliveryStatus = "aguardando" | "retirado_bar" | "enviado";
 
 export type ConfirmationMode = "banco" | "manual" | "ia";
 
+export type ListNameMode = "full" | "first";
+
 export type ReceiptStatus =
   | "orfao"
   | "em_analise"
@@ -202,6 +204,8 @@ export interface BotSettings {
   aiMinConfidence?: number;
   aiMaxAmount?: number;
   aiMaxPerPhoneDay?: number;
+  brandName?: string;
+  listNameMode?: ListNameMode;
 }
 
 export interface QuotaRowInfo {

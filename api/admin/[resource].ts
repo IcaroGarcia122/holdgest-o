@@ -254,6 +254,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         aiMinConfidence: Number(botSettings?.ai_min_confidence ?? 0.9),
         aiMaxAmount: Number(botSettings?.ai_max_amount ?? 100),
         aiMaxPerPhoneDay: Number(botSettings?.ai_max_per_phone_day ?? 5),
+        brandName: String(botSettings?.brand_name || "HOLD PRÊMIOS"),
+        listNameMode: botSettings?.list_name_mode === "first" ? "first" : "full",
       },
     });
   }
@@ -878,6 +880,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       nextConfirmationMode = parsedMode;
     }
 
+    const rawListNameMode =
+      body.listNameMode === undefined ||
+      body.listNameMode === null ||
+      body.listNameMode === ""
+        ? "full"
+        : cleanString(body.listNameMode, 16).toLowerCase();
+    if (rawListNameMode !== "full" && rawListNameMode !== "first") {
+      return sendJson(res, 422, {
+        error: "invalid_list_name_mode",
+        message: "Modo de exibição de nomes inválido. Use 'full' ou 'first'.",
+      });
+    }
+    const brandName = cleanString(body.brandName, 80) || "HOLD PRÊMIOS";
+
     const adminPhones = Array.isArray(body.adminPhones)
       ? body.adminPhones.map((p) => cleanString(p, 30)).filter(Boolean)
       : typeof body.adminPhones === "string"
@@ -898,6 +914,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         ai_min_confidence: parsedAi.value.aiMinConfidence,
         ai_max_amount: parsedAi.value.aiMaxAmount,
         ai_max_per_phone_day: parsedAi.value.aiMaxPerPhoneDay,
+        brand_name: brandName,
+        list_name_mode: rawListNameMode,
         updated_at: new Date().toISOString(),
       });
 

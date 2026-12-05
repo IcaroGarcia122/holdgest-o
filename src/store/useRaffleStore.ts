@@ -42,6 +42,8 @@ const EMPTY_STATE: StoreState = {
     aiMinConfidence: 0.9,
     aiMaxAmount: 100,
     aiMaxPerPhoneDay: 5,
+    brandName: "HOLD PRÊMIOS",
+    listNameMode: "full",
   },
 };
 
@@ -128,7 +130,10 @@ export function useRaffleStore() {
         winners: Array.isArray(data.winners) ? data.winners : [],
         prizeStock: Array.isArray(data.prizeStock) ? data.prizeStock : [],
         botLogs: Array.isArray(data.botLogs) ? data.botLogs : [],
-        botSettings: data.botSettings ?? EMPTY_STATE.botSettings,
+        botSettings: {
+          ...EMPTY_STATE.botSettings,
+          ...(data.botSettings ?? {}),
+        },
       });
     } catch {
       setApiError("Não foi possível conectar ao servidor.");

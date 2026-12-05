@@ -41,6 +41,10 @@
       "destination": "/api/bot/admin?resource=orders&ref=:ref&action=:action"
     },
     {
+      "source": "/api/bot/orders/:id/release",
+      "destination": "/api/bot/orders?action=release&id=:id"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

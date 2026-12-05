@@ -43,7 +43,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               Comprovante Anexado
             </h3>
             <p className="text-xs text-zinc-400">
-              {order.buyerName} · Números {numsLabel}
+              {order.buyerName} · Números {numsLabel || "—"}
             </p>
           </div>
           <button
@@ -79,7 +79,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <span className="font-medium text-white">{campaignTitle}</span>
             </div>
             <div className="px-4 py-2.5 flex items-center justify-between">
-              <span className="text-zinc-400">Valor Confirmado</span>
+              <span className="text-zinc-400">
+                {order.status === "pago" ? "Valor Confirmado" : "Valor do Pedido"}
+              </span>
               <span className="font-mono-tabular font-semibold text-emerald-400">
                 {formatCurrency(order.totalAmount)}
               </span>

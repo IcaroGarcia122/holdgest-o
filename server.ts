@@ -6,7 +6,9 @@ import type { ApiRequest, ApiResponse } from "./api/_lib/http.js";
 import botCampaignHandler from "./api/bot/campaign.js";
 import botQuotasHandler from "./api/bot/quotas.js";
 import botListTextHandler from "./api/bot/list-text.js";
-import botOrdersHandler from "./api/bot/orders.js";
+import botOrdersHandler, {
+  handleBotOrderRelease,
+} from "./api/bot/orders.js";
 import botOrderCancelHandler from "./api/bot/orders/[id]/cancel.js";
 import botReceiptsHandler from "./api/bot/receipts.js";
 import botPixHandler from "./api/bot/pix.js";
@@ -50,6 +52,7 @@ async function startServer() {
   app.all("/api/bot/campaign", wrapHandler(botCampaignHandler));
   app.all("/api/bot/quotas", wrapHandler(botQuotasHandler));
   app.all("/api/bot/list-text", wrapHandler(botListTextHandler));
+  app.all("/api/bot/orders/:id/release", wrapHandler((req, res) => handleBotOrderRelease(req, res)));
   app.all("/api/bot/orders", wrapHandler(botOrdersHandler));
   app.all("/api/bot/orders/:id/cancel", wrapHandler(botOrderCancelHandler));
   app.all("/api/bot/receipts", wrapHandler(botReceiptsHandler));

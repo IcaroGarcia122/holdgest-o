@@ -94,6 +94,11 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({
     text: string;
   } | null>(null);
 
+  const orderMap = useMemo(
+    () => new Map(orders.map((o) => [o.id, o])),
+    [orders]
+  );
+
   const linkableOrders = useMemo(
     () =>
       orders.filter(
@@ -358,6 +363,51 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({
                       <span>{rcp.reasons.join(" · ")}</span>
                     </div>
                   )}
+                  {(() => {
+                    const linkedOrder = rcp.orderId
+                      ? orderMap.get(rcp.orderId)
+                      : undefined;
+                    const rawSummary = (rcp.summary || "").trim();
+                    const lowerSummary = rawSummary.toLowerCase();
+                    const isParticipantCancel =
+                      rcp.status === "rejeitado" &&
+                      (lowerSummary.includes("cancelado pelo participante") ||
+                        (linkedOrder?.status === "cancelado" &&
+                          !lowerSummary.includes("administrador")));
+                    const displaySummary = isParticipantCancel
+                      ? rawSummary && lowerSummary.includes("pedido cancelado pelo participante")
+                        ? rawSummary
+                        : "pedido cancelado pelo participante"
+                      : rawSummary;
+
+                    if (!displaySummary) return null;
+
+                    return (
+                      <div
+                        className={`pt-1.5 border-t border-[#1E1E26] flex items-start gap-2 ${
+                          rcp.status === "rejeitado"
+                            ? "text-red-300"
+                            : "text-zinc-300"
+                        }`}
+                      >
+                        {rcp.status === "rejeitado" && (
+                          <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-400" />
+                        )}
+                        <span>
+                          {rcp.status === "rejeitado" ? (
+                            <>
+                              <strong className="text-red-400 font-semibold">
+                                Motivo:
+                              </strong>{" "}
+                              {displaySummary}
+                            </>
+                          ) : (
+                            displaySummary
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Footer Actions */}

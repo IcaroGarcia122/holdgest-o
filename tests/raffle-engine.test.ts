@@ -24,6 +24,8 @@ import {
 import { handleSummaryDaily } from "../api/bot/summary/daily.js";
 import { handleBotAdmin } from "../api/bot/admin.js";
 import { handleBotListText } from "../api/bot/list-text.js";
+import { handleBotOrders, handleBotOrderRelease } from "../api/bot/orders.js";
+import { phonesMatchBrazilian } from "../api/_lib/security.js";
 
 function makeEngine(confirmationMode: "banco" | "manual" = "banco") {
   const engine = new RaffleEngine();
@@ -734,6 +736,159 @@ function createFakeSupabase() {
       return new QueryBuilder(table);
     },
     async rpc(fn: string, params: Record<string, unknown>) {
+      if (fn === "release_quotas") {
+        const ord = db.orders.find((o) => o.id === params.p_order_id);
+        if (!ord) {
+          return { data: { ok: false, error: "not_found" }, error: null };
+        }
+        const reqPhone = String(params.p_phone || "");
+        if (!phonesMatchBrazilian(ord.buyer_phone, reqPhone)) {
+          return { data: { ok: false, error: "forbidden" }, error: null };
+        }
+        const st = String(ord.status);
+        if (st !== "pendente" && st !== "em_analise") {
+          return { data: { ok: false, error: "invalid_state", status: st }, error: null };
+        }
+
+        const currentQuotas = Array.isArray(ord.quotas)
+          ? ord.quotas.map(Number)
+          : [];
+        const reqNums = Array.isArray(params.p_numbers)
+          ? (params.p_numbers as number[]).map(Number)
+          : null;
+
+        if (reqNums && reqNums.length > 0) {
+          const missing = reqNums.filter((n) => !currentQuotas.includes(n));
+          if (missing.length > 0) {
+            return {
+              data: { ok: false, error: "numbers_not_in_order", quotas: missing },
+              error: null,
+            };
+          }
+        }
+
+        const camp = db.campaigns.find((c) => c.id === ord.campaign_id);
+        const unitPrice = Number(ord.unit_price ?? camp?.ticket_price ?? 10);
+        const activeReceipts = db.receipts.filter(
+          (r) =>
+            r.order_id === ord.id &&
+            ["em_analise", "revisao", "reenvio"].includes(String(r.status))
+        );
+        const paid = Number(ord.paid_amount || 0);
+
+        const releaseAll =
+          !reqNums ||
+          reqNums.length === 0 ||
+          reqNums.length >= currentQuotas.length;
+
+        if (releaseAll) {
+          const needsAdmin = paid > 0 || activeReceipts.length > 0;
+          ord.status = "cancelado";
+          ord.needs_admin = needsAdmin;
+          for (const q of db.quotas) {
+            if (q.order_id === ord.id) {
+              q.status = "disponivel";
+              q.order_id = null;
+            }
+          }
+          for (const r of activeReceipts) {
+            r.status = "rejeitado";
+            r.summary = "pedido cancelado pelo participante";
+          }
+          return {
+            data: {
+              ok: true,
+              result: "cancelado",
+              releasedQuotas: [...currentQuotas],
+              remainingQuotas: [],
+              autoConfirmed: false,
+              refundAmount: paid,
+              surplus: 0,
+              needsAdmin,
+              order: {
+                id: ord.id,
+                code: ord.code,
+                buyerName: ord.buyer_name,
+                phone: ord.buyer_phone,
+                quotas: currentQuotas,
+                totalAmount: Number(ord.total_amount),
+                paidAmount: paid,
+                status: ord.status,
+              },
+            },
+            error: null,
+          };
+        }
+
+        const remaining = currentQuotas.filter((n) => !reqNums!.includes(n));
+        const newTotal = Number((remaining.length * unitPrice).toFixed(2));
+        for (const q of db.quotas) {
+          if (q.order_id === ord.id && reqNums!.includes(Number(q.number))) {
+            q.status = "disponivel";
+            q.order_id = null;
+          }
+        }
+        ord.quotas = remaining;
+        ord.total_amount = newTotal;
+
+        let result: "liberado" | "pago" = "liberado";
+        let autoConfirmed = false;
+        let surplus = 0;
+
+        if (paid >= newTotal) {
+          result = "pago";
+          surplus = Number((paid - newTotal).toFixed(2));
+          ord.status = "pago";
+          ord.surplus_amount = surplus;
+          for (const q of db.quotas) {
+            if (q.order_id === ord.id) q.status = "paga";
+          }
+        } else if (camp?.confirmation_mode === "ia") {
+          const matchingRcp = activeReceipts.find(
+            (r) =>
+              r.status === "em_analise" &&
+              r.amount !== null &&
+              r.amount !== undefined &&
+              Number(r.amount) === newTotal
+          );
+          if (matchingRcp) {
+            matchingRcp.status = "confirmado";
+            matchingRcp.auto_confirmed = true;
+            ord.paid_amount = Number(matchingRcp.amount);
+            ord.status = "pago";
+            result = "pago";
+            autoConfirmed = true;
+            for (const q of db.quotas) {
+              if (q.order_id === ord.id) q.status = "paga";
+            }
+          }
+        }
+
+        return {
+          data: {
+            ok: true,
+            result,
+            releasedQuotas: [...reqNums!],
+            remainingQuotas: remaining,
+            autoConfirmed,
+            refundAmount: 0,
+            surplus,
+            needsAdmin: Boolean(ord.needs_admin),
+            order: {
+              id: ord.id,
+              code: ord.code,
+              buyerName: ord.buyer_name,
+              phone: ord.buyer_phone,
+              quotas: remaining,
+              totalAmount: newTotal,
+              paidAmount: Number(ord.paid_amount || 0),
+              status: ord.status,
+            },
+          },
+          error: null,
+        };
+      }
+
       if (fn !== "credit_order") {
         return { data: null, error: { message: "unknown_rpc" } };
       }
@@ -1571,6 +1726,412 @@ test("22. Telefone de administrador trata número brasileiro com e sem o 9º dí
   engine.setAdminPhones(["5542998754986"]);
   assert.equal(engine.checkAdminActor("554298754986").ok, true);
   assert.equal(engine.checkAdminActor("554298754987").ok, false);
+});
+
+test("23. POST /api/bot/orders/:id/release: liberação parcial, auto-confirmação IA, cancelamento total com needsAdmin, erros 401/403/404/409/422 e eventos", async () => {
+  const prevToken = process.env.BOT_API_TOKEN;
+  process.env.BOT_API_TOKEN = "test-bot-secret-token";
+
+  const { client, db } = createFakeSupabase();
+  db.campaigns = [
+    {
+      id: "camp-rel-1",
+      status: "ativa",
+      ticket_price: 10,
+      total_quotas: 100,
+      confirmation_mode: "ia",
+      reservation_minutes: 30,
+    },
+  ];
+  db.orders = [
+    {
+      id: "ord-pending",
+      code: "RP101",
+      campaign_id: "camp-rel-1",
+      buyer_name: "Ana Lima",
+      buyer_phone: "5543988887771",
+      quotas: [12, 15],
+      unit_price: 10,
+      total_amount: 20,
+      paid_amount: 0,
+      surplus_amount: 0,
+      needs_admin: false,
+      status: "pendente",
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: "ord-ia",
+      code: "RP102",
+      campaign_id: "camp-rel-1",
+      buyer_name: "Bruno Silva",
+      buyer_phone: "5543988887772",
+      quotas: [20, 21],
+      unit_price: 10,
+      total_amount: 20,
+      paid_amount: 0,
+      surplus_amount: 0,
+      needs_admin: false,
+      status: "em_analise",
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: "ord-cancel-rcp",
+      code: "RP103",
+      campaign_id: "camp-rel-1",
+      buyer_name: "Carla Souza",
+      buyer_phone: "5543988887773",
+      quotas: [30, 31],
+      unit_price: 10,
+      total_amount: 20,
+      paid_amount: 0,
+      surplus_amount: 0,
+      needs_admin: false,
+      status: "em_analise",
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: "ord-paid",
+      code: "RP104",
+      campaign_id: "camp-rel-1",
+      buyer_name: "Diego Costa",
+      buyer_phone: "5543988887774",
+      quotas: [40],
+      unit_price: 10,
+      total_amount: 10,
+      paid_amount: 10,
+      surplus_amount: 0,
+      needs_admin: false,
+      status: "pago",
+      created_at: new Date().toISOString(),
+    },
+  ];
+  db.quotas = [
+    { campaign_id: "camp-rel-1", number: 12, status: "reservada", order_id: "ord-pending" },
+    { campaign_id: "camp-rel-1", number: 15, status: "reservada", order_id: "ord-pending" },
+    { campaign_id: "camp-rel-1", number: 20, status: "reservada", order_id: "ord-ia" },
+    { campaign_id: "camp-rel-1", number: 21, status: "reservada", order_id: "ord-ia" },
+    { campaign_id: "camp-rel-1", number: 30, status: "reservada", order_id: "ord-cancel-rcp" },
+    { campaign_id: "camp-rel-1", number: 31, status: "reservada", order_id: "ord-cancel-rcp" },
+    { campaign_id: "camp-rel-1", number: 40, status: "paga", order_id: "ord-paid" },
+  ];
+  db.receipts = [
+    {
+      id: "rcp-ia",
+      code: "CIA01",
+      order_id: "ord-ia",
+      campaign_id: "camp-rel-1",
+      buyer_phone: "5543988887772",
+      amount: 10,
+      status: "em_analise",
+      auto_confirmed: false,
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: "rcp-cancel",
+      code: "CCAN1",
+      order_id: "ord-cancel-rcp",
+      campaign_id: "camp-rel-1",
+      buyer_phone: "5543988887773",
+      amount: 20,
+      status: "em_analise",
+      auto_confirmed: false,
+      created_at: new Date().toISOString(),
+    },
+  ];
+
+  const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+  const completedCamps: string[] = [];
+  const hooks = {
+    dispatchOutboundEvent: async (
+      event: "ORDER_CREATED" | "ORDER_PAID" | "ORDER_CANCELLED" | "ORDER_EXPIRED" | "RIFA_COMPLETA",
+      payload: Record<string, unknown>
+    ) => {
+      events.push({ event, payload });
+    },
+    checkAndNotifyRaffleComplete: async (campId: string) => {
+      completedCamps.push(campId);
+      return false;
+    },
+  };
+
+  try {
+    // Sem token -> 401 + Cache-Control: no-store
+    const noAuth = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-pending/release",
+        headers: {},
+        body: { phone: "5543988887771", numbers: [15] },
+        ip: "127.0.0.10",
+      } as unknown as ApiRequest,
+      noAuth.res,
+      client,
+      hooks
+    );
+    assert.equal(noAuth.getStatus(), 401);
+    assert.equal(noAuth.getHeaders()["Cache-Control"], "no-store");
+
+    // Telefone duplicado/inválido em numbers -> 422
+    const dupRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-pending/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887771", numbers: [15, 15] },
+        ip: "127.0.0.10",
+      } as unknown as ApiRequest,
+      dupRes.res,
+      client,
+      hooks
+    );
+    assert.equal(dupRes.getStatus(), 422);
+    assert.equal(dupRes.getBody().error, "invalid_numbers");
+
+    // 1. Dono libera 1 de 2 números (pendente) -> result: "liberado", total recalculado
+    const partialRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-pending/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887771", numbers: [15] },
+        ip: "127.0.0.11",
+      } as unknown as ApiRequest,
+      partialRes.res,
+      client,
+      hooks
+    );
+    assert.equal(partialRes.getStatus(), 200);
+    assert.equal(partialRes.getHeaders()["Cache-Control"], "no-store");
+    assert.equal(partialRes.getBody().result, "liberado");
+    assert.deepEqual(partialRes.getBody().releasedQuotas, [15]);
+    assert.deepEqual(partialRes.getBody().remainingQuotas, [12]);
+    assert.equal(
+      (partialRes.getBody().order as Record<string, unknown>).totalAmount,
+      10
+    );
+    assert.equal(db.quotas[1].status, "disponivel");
+    assert.equal(db.quotas[1].order_id, null);
+
+    // 2. Comprovante em_analise (R$ 10) em modo ia -> libera 1 número e passa a "pago" na hora + ORDER_PAID
+    const iaRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-ia/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887772", numbers: [21] },
+        ip: "127.0.0.12",
+      } as unknown as ApiRequest,
+      iaRes.res,
+      client,
+      hooks
+    );
+    assert.equal(iaRes.getStatus(), 200);
+    assert.equal(iaRes.getBody().result, "pago");
+    assert.equal(iaRes.getBody().autoConfirmed, true);
+    assert.equal((iaRes.getBody().order as Record<string, unknown>).status, "pago");
+    assert.equal(events[0]?.event, "ORDER_PAID");
+    assert.equal(events[0]?.payload.autoConfirmed, true);
+    assert.deepEqual(completedCamps, ["camp-rel-1"]);
+
+    // 3. Telefone diferente -> 403 forbidden
+    const forbiddenRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-pending/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543900000000", numbers: [12] },
+        ip: "127.0.0.13",
+      } as unknown as ApiRequest,
+      forbiddenRes.res,
+      client,
+      hooks
+    );
+    assert.equal(forbiddenRes.getStatus(), 403);
+    assert.equal(forbiddenRes.getBody().error, "forbidden");
+
+    // 4. Número que não é do pedido -> 409 numbers_not_in_order
+    const wrongNumRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-pending/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887771", numbers: [99] },
+        ip: "127.0.0.14",
+      } as unknown as ApiRequest,
+      wrongNumRes.res,
+      client,
+      hooks
+    );
+    assert.equal(wrongNumRes.getStatus(), 409);
+    assert.equal(wrongNumRes.getBody().error, "numbers_not_in_order");
+
+    // 5. Pedido já pago -> 409 invalid_state
+    const paidRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-paid/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887774" },
+        ip: "127.0.0.15",
+      } as unknown as ApiRequest,
+      paidRes.res,
+      client,
+      hooks
+    );
+    assert.equal(paidRes.getStatus(), 409);
+    assert.equal(paidRes.getBody().error, "invalid_state");
+
+    // 6 e 7. Cancelamento total (sem numbers) com comprovante em_analise -> result: "cancelado", needsAdmin: true, ORDER_CANCELLED e comprovante rejeitado com motivo
+    const cancelRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-cancel-rcp/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887773" },
+        ip: "127.0.0.16",
+      } as unknown as ApiRequest,
+      cancelRes.res,
+      client,
+      hooks
+    );
+    assert.equal(cancelRes.getStatus(), 200);
+    assert.equal(cancelRes.getBody().result, "cancelado");
+    assert.equal(cancelRes.getBody().needsAdmin, true);
+    assert.deepEqual(cancelRes.getBody().releasedQuotas, [30, 31]);
+    assert.equal(db.quotas[4].status, "disponivel");
+    assert.equal(db.quotas[5].status, "disponivel");
+    assert.equal(db.receipts[1].status, "rejeitado");
+    assert.equal(db.receipts[1].summary, "pedido cancelado pelo participante");
+    assert.equal(events[1]?.event, "ORDER_CANCELLED");
+
+    // Pedido já cancelado -> 409 invalid_state
+    const cancelAgainRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-cancel-rcp/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887773" },
+        ip: "127.0.0.17",
+      } as unknown as ApiRequest,
+      cancelAgainRes.res,
+      client,
+      hooks
+    );
+    assert.equal(cancelAgainRes.getStatus(), 409);
+    assert.equal(cancelAgainRes.getBody().error, "invalid_state");
+
+    // Pedido inexistente -> 404 not_found
+    const notFoundRes = createMockRes();
+    await handleBotOrderRelease(
+      {
+        method: "POST",
+        url: "/api/bot/orders/ord-missing/release",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        body: { phone: "5543988887773" },
+        ip: "127.0.0.18",
+      } as unknown as ApiRequest,
+      notFoundRes.res,
+      client,
+      hooks
+    );
+    assert.equal(notFoundRes.getStatus(), 404);
+    assert.equal(notFoundRes.getBody().error, "not_found");
+  } finally {
+    if (prevToken === undefined) {
+      delete process.env.BOT_API_TOKEN;
+    } else {
+      process.env.BOT_API_TOKEN = prevToken;
+    }
+  }
+});
+
+test("24. GET /api/bot/orders?phone= devolve pedidos pendente e em_analise com status, quotas, totalAmount e paidAmount", async () => {
+  const prevToken = process.env.BOT_API_TOKEN;
+  process.env.BOT_API_TOKEN = "test-bot-secret-token";
+
+  const { client, db } = createFakeSupabase();
+  db.campaigns = [{ id: "camp-g-1", status: "ativa", created_at: "2026-12-01T10:00:00Z" }];
+  db.orders = [
+    {
+      id: "ord-g-1",
+      code: "RG001",
+      campaign_id: "camp-g-1",
+      buyer_name: "Lucas",
+      buyer_phone: "5543991112222",
+      quotas: [5, 6],
+      total_amount: 20,
+      paid_amount: 0,
+      status: "pendente",
+      expires_at: "2026-12-02T10:00:00Z",
+      created_at: "2026-12-01T11:00:00Z",
+    },
+    {
+      id: "ord-g-2",
+      code: "RG002",
+      campaign_id: "camp-g-1",
+      buyer_name: "Lucas",
+      buyer_phone: "5543991112222",
+      quotas: [9],
+      total_amount: 10,
+      paid_amount: 5,
+      status: "em_analise",
+      expires_at: "2026-12-02T12:00:00Z",
+      created_at: "2026-12-01T12:00:00Z",
+    },
+    {
+      id: "ord-g-3",
+      code: "RG003",
+      campaign_id: "camp-g-1",
+      buyer_name: "Lucas",
+      buyer_phone: "5543991112222",
+      quotas: [10],
+      total_amount: 10,
+      paid_amount: 10,
+      status: "pago",
+      expires_at: "2026-12-02T12:00:00Z",
+      created_at: "2026-12-01T12:30:00Z",
+    },
+  ];
+
+  try {
+    const res = createMockRes();
+    await handleBotOrders(
+      {
+        method: "GET",
+        url: "/api/bot/orders?phone=5543991112222",
+        headers: { authorization: "Bearer test-bot-secret-token" },
+        ip: "127.0.0.20",
+      } as unknown as ApiRequest,
+      res.res,
+      client
+    );
+    assert.equal(res.getStatus(), 200);
+    assert.equal(res.getHeaders()["Cache-Control"], "no-store");
+    const body = res.getBody() as { orders: Array<Record<string, unknown>> };
+    assert.equal(body.orders.length, 2);
+    assert.equal(body.orders[0].code, "RG002");
+    assert.equal(body.orders[0].status, "em_analise");
+    assert.deepEqual(body.orders[0].quotas, [9]);
+    assert.equal(body.orders[0].totalAmount, 10);
+    assert.equal(body.orders[0].paidAmount, 5);
+    assert.equal(body.orders[1].code, "RG001");
+    assert.equal(body.orders[1].status, "pendente");
+  } finally {
+    if (prevToken === undefined) {
+      delete process.env.BOT_API_TOKEN;
+    } else {
+      process.env.BOT_API_TOKEN = prevToken;
+    }
+  }
 });
 
 

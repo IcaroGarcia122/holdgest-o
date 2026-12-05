@@ -315,7 +315,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
                       <td className="py-3 px-4 max-w-[180px]">
                         <div className="text-xs font-mono-tabular text-zinc-300 truncate">
-                          {numsLabel}
+                          {numsLabel || "—"}
                         </div>
                         <div className="text-[11px] text-zinc-500 font-mono-tabular">
                           {order.quotas.length}{" "}

@@ -84,6 +84,8 @@ curl -sS -X GET "$APP_URL/api/bot/quotas" \
 
 ### 5.3 Consultar pedidos abertos por telefone (`GET /api/bot/orders?phone=`)
 
+Retorna pedidos `pendente` e `em_analise` da campanha ativa (com `status`, `quotas`, `totalAmount` e `paidAmount`).
+
 ```bash
 curl -sS -X GET "$APP_URL/api/bot/orders?phone=5511999999999" \
   -H "Authorization: Bearer $BOT_API_TOKEN"
@@ -119,7 +121,30 @@ curl -sS -X POST "$APP_URL/api/bot/orders/ord-123/cancel" \
   }'
 ```
 
-### 5.6 Enviar comprovante analisado pelo agente n8n (`POST /api/bot/receipts`)
+### 5.6 Liberar números específicos ou cancelar pedido (inclusive `em_analise`) (`POST /api/bot/orders/:id/release`)
+
+Permite ao dono do pedido liberar apenas alguns números (`numbers`) ou cancelar o pedido inteiro (omitindo `numbers` ou enviando `[]`), mesmo quando já existe comprovante `em_analise`.
+
+```bash
+# Liberar apenas o número 15 do pedido
+curl -sS -X POST "$APP_URL/api/bot/orders/ord-123/release" \
+  -H "Authorization: Bearer $BOT_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phone": "5543988887777",
+    "numbers": [15]
+  }'
+
+# Cancelar o pedido inteiro (sem numbers)
+curl -sS -X POST "$APP_URL/api/bot/orders/ord-123/release" \
+  -H "Authorization: Bearer $BOT_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phone": "5543988887777"
+  }'
+```
+
+### 5.7 Enviar comprovante analisado pelo agente n8n (`POST /api/bot/receipts`)
 
 Retorna também `receiptCode` (código curto único do comprovante, ex.: `C3F9A`) e `autoConfirmed` (`true` quando confirmado automaticamente em modo `ia`).
 
@@ -143,7 +168,7 @@ curl -sS -X POST "$APP_URL/api/bot/receipts" \
   }'
 ```
 
-### 5.7 Registrar Pix recebido do banco/PSP (`POST /api/bot/pix`)
+### 5.8 Registrar Pix recebido do banco/PSP (`POST /api/bot/pix`)
 
 ```bash
 curl -sS -X POST "$APP_URL/api/bot/pix" \
@@ -158,14 +183,14 @@ curl -sS -X POST "$APP_URL/api/bot/pix" \
   }'
 ```
 
-### 5.8 Executar rotina de expiração (`POST /api/cron/expire`)
+### 5.9 Executar rotina de expiração (`POST /api/cron/expire`)
 
 ```bash
 curl -sS -X POST "$APP_URL/api/cron/expire" \
   -H "Authorization: Bearer $BOT_API_TOKEN"
 ```
 
-### 5.9 Resumo diário de confirmações automáticas da IA (`POST /api/bot/summary/daily`)
+### 5.10 Resumo diário de confirmações automáticas da IA (`POST /api/bot/summary/daily`)
 
 Chama `ai_daily_summary(p_mark)` e retorna `{ count, total, items }` com os comprovantes confirmados pela IA ainda não listados, marcando-os como enviados (`summary_sent_at`). Use `?peek=1` para consultar sem marcar como listado.
 
@@ -179,7 +204,7 @@ curl -sS -X POST "$APP_URL/api/bot/summary/daily?peek=1" \
   -H "Authorization: Bearer $BOT_API_TOKEN"
 ```
 
-### 5.10 Gerar texto pronto da rifa para postar no grupo (`GET /api/bot/list-text`)
+### 5.11 Gerar texto pronto da rifa para postar no grupo (`GET /api/bot/list-text`)
 
 Aceita `?mode=current` (padrão, com nomes e `💵` nos pagos) ou `?mode=empty` (lista em branco `1. ` .. `100. `). Usa `bot_settings.brand_name` e `bot_settings.list_name_mode` (`full` | `first`). Retorna `404` se não houver campanha ativa.
 
@@ -200,11 +225,11 @@ Resposta `200`:
 }
 ```
 
-### 5.11 Rate limits por IP nas rotas do bot
+### 5.12 Rate limits por IP nas rotas do bot
 
-Os limites por telefone permanecem preservados (`20/min` em `POST /api/bot/orders`, `25/min` em `POST /api/bot/receipts`, `45/min` em `GET /api/bot/orders`); os limites por IP são:
+Os limites por telefone permanecem preservados (`20/min` em `POST /api/bot/orders` e `POST /api/bot/orders/:id/release`, `25/min` em `POST /api/bot/receipts`, `45/min` em `GET /api/bot/orders`); os limites por IP são:
 
-- `POST /api/bot/orders` e `POST /api/bot/receipts`: **300 req/min por IP**
+- `POST /api/bot/orders`, `POST /api/bot/orders/:id/release` e `POST /api/bot/receipts`: **300 req/min por IP**
 - `GET /api/bot/orders`, `GET /api/bot/quotas`, `GET /api/bot/campaign` e `GET /api/bot/list-text`: **600 req/min por IP**
 
 ---
